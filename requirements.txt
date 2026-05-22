@@ -1,0 +1,36 @@
+# requirements.txt v2
+# ─────────────────────────────────────────────────────────────────────────────
+# PLATFORM GUIDE:
+#   Development (x86/Windows/Mac):
+#     Use tensorflow-cpu as-is below.
+#
+#   Raspberry Pi 4 / Jetson Nano (ARM64):
+#     Comment out tensorflow-cpu
+#     Uncomment: tflite-runtime==2.14.0
+#     Install wheel: pip install https://github.com/google-coral/pycoral/releases/download/v2.0.0/tflite_runtime-2.14.0-cp311-cp311-linux_aarch64.whl
+#
+#   Jetson Nano (CUDA):
+#     Use: pip install --index-url https://developer.download.nvidia.com/compute/redist/jp/v51 tensorflow
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Core ML (required everywhere) ────────────────────────────────────────────
+scikit-learn==1.4.2
+numpy==1.26.4
+joblib==1.4.2
+pandas==2.2.2
+
+# ── MQTT ──────────────────────────────────────────────────────────────────────
+paho-mqtt==2.1.0
+
+# ── TensorFlow — choose ONE based on platform ─────────────────────────────────
+tensorflow-cpu==2.16.1      # x86 dev machine
+# tflite-runtime==2.14.0   # Raspberry Pi 4 ARM64 (see wheel URL above)
+
+# ── ONNX Runtime ─────────────────────────────────────────────────────────────
+onnxruntime==1.18.0         # ARM64 wheel available on PyPI since 1.16
+skl2onnx==1.17.0
+onnx==1.16.0
+
+# ── Dashboard ─────────────────────────────────────────────────────────────────
+streamlit==1.35.0
+plotly==5.22.0

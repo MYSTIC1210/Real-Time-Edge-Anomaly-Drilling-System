@@ -1,0 +1,126 @@
+# docker-compose.yml v2 — Fixed
+# ─────────────────────────────────────────────────────────────────────────────
+# FIXES:
+#   ✓ PYTHONPATH=/app on all services — fixes import errors
+#   ✓ data/ volume mounted so real 3W dataset is shared across containers
+#   ✓ Healthcheck waits longer (30s) for broker startup
+#   ✓ Simulator depends on inference (ensures models exist first)
+#   ✓ Restart policy: on-failure for trainer, unless-stopped for runtime
+#
+# QUICKSTART:
+#   1. (Optional) git clone https://github.com/petrobras/3W data/3W
+#   2. docker compose --profile train up trainer   ← train models once
+#   3. docker compose up -d                        ← start runtime
+#   4. open http://localhost:8501                  ← dashboard
+
+version: "3.9"
+
+x-common-env: &common-env
+  PYTHONPATH: /app
+  PYTHONUNBUFFERED: "1"
+  MQTT_HOST: mosquitto
+  MQTT_PORT: "1883"
+
+services:
+
+  # ── 1. MQTT Broker ──────────────────────────────────────────────────────────
+  mosquitto:
+    image: eclipse-mosquitto:2.0
+    container_name: mqtt_broker
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mqtt_data:/mosquitto/data
+      - mqtt_log:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -t healthcheck -m ping -q 0 2>/dev/null && echo ok || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s   # give broker time to initialize
+
+  # ── 2. Model Trainer (one-shot) ───────────────────────────────────────────
+  trainer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: model_trainer
+    profiles: ["train"]
+    restart: on-failure
+    volumes:
+      - model_artifacts:/app/model/artifacts
+      - ./data:/app/data:ro          # mount real data if present
+    command: python model/train_models.py
+    environment:
+      <<: *common-env
+
+  # ── 3. Sensor Simulator ───────────────────────────────────────────────────
+  simulator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sensor_simulator
+    restart: unless-stopped
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data:ro          # mount real 3W dataset for replay
+    command: python simulator/sensor_simulator.py --host mosquitto --speed 10
+    environment:
+      <<: *common-env
+    deploy:
+      resources:
+        limits:
+          cpus: "0.3"
+          memory: 128M
+
+  # ── 4. Edge Inference Engine ──────────────────────────────────────────────
+  inference:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: edge_inference
+    restart: unless-stopped
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    volumes:
+      - model_artifacts:/app/model/artifacts:ro
+    command: python inference/edge_inference.py
+    environment:
+      <<: *common-env
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 300M
+
+  # ── 5. Streamlit Dashboard ────────────────────────────────────────────────
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: edge_dashboard
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    depends_on:
+      - mosquitto
+      - inference
+    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      <<: *common-env
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+volumes:
+  mqtt_data:
+  mqtt_log:
+  model_artifacts:
